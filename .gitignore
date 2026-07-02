@@ -29,3 +29,7 @@ __pycache__/
 data/raw/
 data/processed/
 data/chunks/
+
+# Output
+output 
+logs
