@@ -51,7 +51,7 @@ class Table:
     caption: str | None = None
     page_number: int | None = None
  
-dataclass(slots=True)
+@dataclass(slots=True)
 class ConvertedDocument:
     """In-memory representation of a document produced by a DocumentConverter.
  
@@ -80,7 +80,7 @@ class ConvertedDocument:
     tables: list[Table] = field(default_factory=list)
     raw_metadata: dict[str, Any] = field(default_factory=dict)
  
- 
+
 class DocumentMetadata(BaseModel):
     """Validated metadata written to metadata.json for a single document.
  

@@ -8,8 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from docling.datamodel.base_models import InputFormat
-from docling.document_converter import DocumentConverter as DoclingConverterEngine
-
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.document_converter import (
+    DocumentConverter as DoclingConverterEngine,
+    PdfFormatOption,
+)
 from app.ingestion.converters.base import DocumentConverter
 from app.ingestion.exceptions import ConversionError, ValidationError
 from app.ingestion.models import ConvertedDocument, Figure, Table
@@ -28,11 +31,20 @@ class DoclingConverter(DocumentConverter):
     """
 
     def __init__(self, engine: DoclingConverterEngine | None = None) -> None:
-        """initz the converter
-        Args:
-            engine: pre-configed docling engine
-        """
-        self._engine = engine or DoclingConverterEngine(allowed_formats=[InputFormat.PDF])
+        if engine is not None:
+            self._engine = engine
+            return
+
+        pipeline_options = PdfPipelineOptions()
+        pipeline_options.do_ocr = False
+
+        self._engine = DoclingConverterEngine(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_options=pipeline_options,
+                )
+            }
+        )
     
     def validate(self, source_path: Path) -> None:
 
