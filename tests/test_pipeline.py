@@ -1,8 +1,7 @@
 """Unit tests for IngestionPipeline.
 
-The converter and each exporter are mocked so these tests verify only
-orchestration order and wiring, never real conversion or file I/O logic
-(which are covered by their own dedicated test modules).
+The converter, cleaner, chunker, and each exporter are mocked so these tests verify
+only orchestration order and wiring, never real conversion or file I/O logic.
 """
 
 from __future__ import annotations
@@ -36,11 +35,19 @@ def pipeline_components(converted_document: ConvertedDocument) -> dict[str, Magi
     assets_exporter = MagicMock()
     assets_exporter.export.return_value = ([], [])
 
+    markdown_cleaner = MagicMock()
+    markdown_cleaner.clean.return_value = "# Cleaned Paper"
+
+    chunker = MagicMock()
+    chunker.chunk_document.return_value = []
+
     return {
         "converter": converter,
         "markdown_exporter": markdown_exporter,
         "metadata_exporter": metadata_exporter,
         "assets_exporter": assets_exporter,
+        "markdown_cleaner": markdown_cleaner,
+        "chunker": chunker,
     }
 
 
@@ -50,6 +57,8 @@ def _build_pipeline(components: dict[str, MagicMock]) -> IngestionPipeline:
         markdown_exporter=components["markdown_exporter"],
         metadata_exporter=components["metadata_exporter"],
         assets_exporter=components["assets_exporter"],
+        markdown_cleaner=components["markdown_cleaner"],
+        chunker=components["chunker"],
     )
 
 
@@ -62,9 +71,11 @@ class TestIngestionPipeline:
     ) -> None:
         manager = MagicMock()
         manager.attach_mock(pipeline_components["converter"], "converter")
+        manager.attach_mock(pipeline_components["markdown_cleaner"], "markdown_cleaner")
         manager.attach_mock(pipeline_components["markdown_exporter"], "markdown_exporter")
         manager.attach_mock(pipeline_components["metadata_exporter"], "metadata_exporter")
         manager.attach_mock(pipeline_components["assets_exporter"], "assets_exporter")
+        manager.attach_mock(pipeline_components["chunker"], "chunker")
 
         pipeline = _build_pipeline(pipeline_components)
         source_path = tmp_path / "paper.pdf"
@@ -74,10 +85,17 @@ class TestIngestionPipeline:
         expected_order = [
             call.converter.validate(source_path),
             call.converter.convert(source_path),
+            call.markdown_cleaner.clean("# Paper"),
             call.markdown_exporter.export(converted_document, tmp_path / "output" / "paper"),
             call.metadata_exporter.export(converted_document, tmp_path / "output" / "paper"),
             call.assets_exporter.export(
                 converted_document, tmp_path / "output" / "paper", overwrite=False
+            ),
+            call.chunker.chunk_document(
+                markdown_text="# Cleaned Paper",
+                source_path=str(source_path),
+                title="Paper",
+                authors=[],
             ),
         ]
         assert manager.mock_calls == expected_order
@@ -98,6 +116,7 @@ class TestIngestionPipeline:
         assert result.output_dir == tmp_path / "output" / "paper"
         assert result.markdown_path == tmp_path / "output/paper/paper.md"
         assert result.metadata_path == tmp_path / "output/paper/metadata.json"
+        assert result.chunks_path == tmp_path / "output/paper/chunks.jsonl"
 
     def test_propagates_validation_error_without_calling_convert(
         self, tmp_path: Path, pipeline_components: dict[str, MagicMock]
@@ -109,6 +128,7 @@ class TestIngestionPipeline:
             pipeline.run(tmp_path / "paper.pdf", tmp_path / "output")
 
         pipeline_components["converter"].convert.assert_not_called()
+        pipeline_components["markdown_cleaner"].clean.assert_not_called()
         pipeline_components["markdown_exporter"].export.assert_not_called()
 
     def test_output_dir_named_after_source_stem(

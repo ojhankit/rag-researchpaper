@@ -11,6 +11,8 @@ from pathlib import Path
 
 import typer
 
+from app.chunking import HeaderAwareChunker
+from app.cleaning import MarkdownCleaner
 from app.ingestion.converters.docling_converter import DoclingConverter
 from app.ingestion.exceptions import DocumentError
 from app.ingestion.exporters.assets import AssetsExporter
@@ -21,14 +23,18 @@ from app.utils.logger import get_logger
 
 logger = get_logger()
 
-app = typer.Typer(help="Ingest research paper PDFs into structured markdown, metadata, and assets.")
+app = typer.Typer(help="Ingest research paper PDFs into structured markdown, metadata, assets, and chunks.")
 
 _PDF_GLOB = "*.pdf"
 _DEFAULT_OUTPUT_DIR = Path("output")
 
 
-def _build_pipeline() -> IngestionPipeline:
+def _build_pipeline(chunk_size: int, chunk_overlap: int) -> IngestionPipeline:
     """Construct an IngestionPipeline wired with production components.
+
+    Args:
+        chunk_size: Maximum token size per chunk.
+        chunk_overlap: Token overlap between consecutive chunks.
 
     Returns:
         A ready-to-use IngestionPipeline instance.
@@ -38,6 +44,8 @@ def _build_pipeline() -> IngestionPipeline:
         markdown_exporter=MarkdownExporter(),
         metadata_exporter=MetadataExporter(),
         assets_exporter=AssetsExporter(),
+        markdown_cleaner=MarkdownCleaner(),
+        chunker=HeaderAwareChunker(chunk_size=chunk_size, chunk_overlap=chunk_overlap),
     )
 
 
@@ -80,10 +88,16 @@ def ingest(
     overwrite_assets: bool = typer.Option(
         False, "--overwrite-assets", help="Allow overwriting existing figure/table files."
     ),
+    chunk_size: int = typer.Option(
+        512, "--chunk-size", help="Maximum token size per chunk."
+    ),
+    chunk_overlap: int = typer.Option(
+        64, "--chunk-overlap", help="Token overlap between consecutive chunks."
+    ),
 ) -> None:
-    """Ingest one PDF file or every PDF file in a directory."""
+    """Ingest one PDF file or every PDF file in a directory, clean output, and generate chunks."""
     targets = _resolve_targets(file, input_directory)
-    pipeline = _build_pipeline()
+    pipeline = _build_pipeline(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
     failures = 0
     for target in targets:
